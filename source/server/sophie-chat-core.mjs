@@ -382,6 +382,25 @@ export function createLimiter(perInstanceDaily, now = () => Date.now()) {
   };
 }
 
+// No-code trial: only the EP01 end-of-episode feedback may run without a participation code, so a first-time
+// player can try one real AI feedback. Chat, meaning check and practice feedback keep the invite check.
+// Same in-memory caveat as createLimiter: sessionId is made by the browser (a reload gives a new one), so
+// perSession is not "per person", and perInstanceDaily is per serverless instance, not a service-wide total.
+export const TRIAL = { episodeId: 'red_ivy_s1_ep01', itemChars: 300, perSession: 2, defaultDaily: 20 };
+export function trialDailyLimit(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return TRIAL.defaultDaily;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : TRIAL.defaultDaily; // 0 turns the trial off
+}
+export function createTrialLimiter(perInstanceDaily, now = () => Date.now()) {
+  const sessions = new Map(); let day = '', used = 0;
+  const roll = () => { const d = new Date(now()).toISOString().slice(0, 10); if (d !== day) { day = d; used = 0; sessions.clear(); } };
+  return {
+    check(sessionId) { roll(); return used >= perInstanceDaily || (sessions.get(sessionId) ?? 0) >= TRIAL.perSession ? 'trial_limit' : null; },
+    take(sessionId) { roll(); used++; sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + 1); },
+  };
+}
+
 const safeEqual = (a, b) => { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; };
 
 // Short, safe failure reason for logs: no key, no invite code, no conversation text, at most 120 chars.
@@ -411,11 +430,14 @@ function pause(ms, signal) {
 }
 
 /** Returns async ({ body, headers, signal }) => { status, json }. `signal` aborts when the browser leaves or cancels:
- *  the Gemini call in flight is aborted and no further retry starts. env: GEMINI_API_KEY, GEMINI_MODEL, SOPHIE_INVITE_CODE, SOPHIE_DAILY_LIMIT, hosted */
+ *  the Gemini call in flight is aborted and no further retry starts. env: GEMINI_API_KEY, GEMINI_MODEL, SOPHIE_INVITE_CODE, SOPHIE_DAILY_LIMIT,
+ *  SOPHIE_TRIAL_DAILY_LIMIT (no-code EP01 feedback trial per instance per day; default 20, 0 = off), hosted */
 export function createSophieHandler({ env, prompts, redIvy, fetchImpl = fetch, now, log = () => {}, wait = pause, clock = Date.now }) {
   const rawInvite = env.SOPHIE_INVITE_CODE;
   env = { ...env, SOPHIE_INVITE_CODE: typeof rawInvite === 'string' ? rawInvite.trim() : rawInvite, GEMINI_MODEL: typeof env.GEMINI_MODEL === 'string' ? env.GEMINI_MODEL.trim() : env.GEMINI_MODEL };
   const limit = createLimiter(Number(env.SOPHIE_DAILY_LIMIT) || 150, now);
+  const trialDaily = trialDailyLimit(env.SOPHIE_TRIAL_DAILY_LIMIT);
+  const trialLimit = createTrialLimiter(trialDaily, now);
   let catalogCache = null;
   const secrets = [env.GEMINI_API_KEY, env.SOPHIE_INVITE_CODE, rawInvite];
   const fail = (status, error, reason = '') => {
@@ -425,15 +447,24 @@ export function createSophieHandler({ env, prompts, redIvy, fetchImpl = fetch, n
   return async ({ body, headers, signal }) => {
     if (env.hosted && !env.SOPHIE_INVITE_CODE) return fail(503, 'invite_not_configured');
     const providedInvite = typeof headers['x-invite-code'] === 'string' ? headers['x-invite-code'].trim() : '';
-    if (env.SOPHIE_INVITE_CODE && !providedInvite) return fail(401, 'invite_required');
-    if (env.SOPHIE_INVITE_CODE && !safeEqual(providedInvite, env.SOPHIE_INVITE_CODE)) return fail(401, 'invite_invalid');
+    // A code that is sent is always checked as before; only an empty code on the EP01 feedback becomes a trial.
+    const trial = !!env.SOPHIE_INVITE_CODE && !providedInvite && trialDaily > 0
+      && body?.mode === 'red-ivy-feedback' && body?.episodeId === TRIAL.episodeId;
+    if (env.SOPHIE_INVITE_CODE && !providedInvite && !trial) return fail(401, 'invite_required');
+    if (env.SOPHIE_INVITE_CODE && !trial && !safeEqual(providedInvite, env.SOPHIE_INVITE_CODE)) return fail(401, 'invite_invalid');
     if (!env.GEMINI_API_KEY) return fail(503, 'key_missing');
     if (!env.GEMINI_MODEL) return fail(503, 'model_missing');
     const story = body?.mode === 'red-ivy-check' || body?.mode === 'red-ivy-feedback';
     const bad = validateRequest(body) ?? (story ? validateRedIvyRequest(body, redIvy) : body?.mode === 'red-ivy-chat' ? validateRedIvyChat(body, redIvy) : null);
     if (bad) return fail(bad === 'not_allowed' ? 403 : bad === 'story_missing' ? 503 : 400, bad);
+    if (trial) {
+      if (body.items.some(it => it.text.length > TRIAL.itemChars)) return fail(400, 'trial_too_long', 'trial');
+      const blocked = trialLimit.check(body.sessionId);
+      if (blocked) return fail(429, blocked, 'trial');
+    }
     const limited = limit(body.sessionId);
     if (limited) return fail(429, limited);
+    if (trial) { trialLimit.take(body.sessionId); log('trial', 'accepted', 'red-ivy-feedback ep01'); }
 
     const feedback = body.mode === 'expression-feedback';
     const turns = feedback || story ? [] : trimTurns(body.turns), opening = !!body.opening;

@@ -14,7 +14,7 @@ function sophieChatDev(): Plugin {
     configureServer(server) {
       const env = loadEnv(server.config.mode, process.cwd(), "");
       const handle = createSophieHandler({
-        env: { GEMINI_API_KEY: env.GEMINI_API_KEY, GEMINI_MODEL: env.GEMINI_MODEL, SOPHIE_INVITE_CODE: env.SOPHIE_INVITE_CODE, SOPHIE_DAILY_LIMIT: env.SOPHIE_DAILY_LIMIT },
+        env: { GEMINI_API_KEY: env.GEMINI_API_KEY, GEMINI_MODEL: env.GEMINI_MODEL, SOPHIE_INVITE_CODE: env.SOPHIE_INVITE_CODE, SOPHIE_DAILY_LIMIT: env.SOPHIE_DAILY_LIMIT, SOPHIE_TRIAL_DAILY_LIMIT: env.SOPHIE_TRIAL_DAILY_LIMIT },
         prompts: loadSophiePrompts(new URL("./characters/", import.meta.url)),
         redIvy: loadRedIvy(new URL("./src/redivy/data/", import.meta.url)),
         log: (...a: unknown[]) => console.log("[ai]", ...a),

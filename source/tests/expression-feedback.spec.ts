@@ -193,3 +193,55 @@ test('chat changes complete portraits with reply mood, keeps valid art on failur
  await page.waitForTimeout(500);
  await page.screenshot({path:'/tmp/persona-chat-expressions.png'});
 });
+
+// No-code trial (2026-12-01): EP01 end feedback says it is a limited trial, sends an empty code, and a trial_limit
+// answer falls back to the existing error + code field. Mock API only; live Gemini is verified after deployment.
+async function playEp1(page: import('@playwright/test').Page) {
+ await page.goto('/#red-ivy');
+ await page.getByRole('button',{name:/1화 A Perfect Party/}).click();
+ // Since 2026-11-26 EP01 always opens with the subtitled trailer first.
+ await page.getByRole('button',{name:'건너뛰기',exact:true}).click();
+ await page.getByRole('button',{name:'1화 시작하기',exact:true}).click();
+ await page.getByRole('button',{name:'시작하기',exact:true}).click(); // catalog entry continues to the intro
+ let choices=0;
+ for(let i=0;i<130;i++) {
+  if(await page.locator('.ri-feedback').count()) break;
+  const options=page.locator('.ri-option');
+  if(await options.count()) {
+   await options.nth(choices%2).click();
+   await page.getByRole('textbox',{name:'내가 할 영어 문장 (확인·수정)'}).fill(`Trial answer number ${++choices}.`);
+   await page.getByRole('button',{name:/이 문장.*계속하기/}).click();
+  } else await page.getByRole('button',{name:'다음 대사',exact:true}).dispatchEvent('click');
+ }
+ expect(choices).toBe(4);
+}
+const trialFeedback=(body:any)=>({ok:true,mode:'gemini',feedback:{items:body.items.map((it:any,i:number)=>({choice_id:it.choiceId,meaning_ko:`체험 뜻 ${i+1}`,already_natural:false,coaching_ko:'한 가지를 고쳐 보세요.',alternatives:[{en:`Trial way ${i+1}.`,ko:'하나',nuance_ko:'가벼움'},{en:`Other trial way ${i+1}.`,ko:'둘',nuance_ko:'정중함'}]}))}});
+test('EP1 feedback without a saved code shows the trial notice and real feedback',async({page})=>{
+ test.setTimeout(120000);
+ await page.setViewportSize({width:390,height:844});
+ const headers:string[]=[];
+ await page.route('**/api/ai',async route=>{headers.push(route.request().headers()['x-invite-code'] ?? '');await route.fulfill({json:trialFeedback(route.request().postDataJSON())});});
+ await playEp1(page);
+ await expect(page.getByTestId('trial-notice')).toContainText('참여 코드 없이 받는 체험 피드백');
+ await expect(page.getByTestId('trial-notice')).not.toContainText(/\d+\s*(회|번)/);
+ await expect(page.getByText('체험 뜻 1',{exact:true})).toBeVisible();
+ expect(headers).toEqual(['']);
+ await page.getByRole('button',{name:'이 표현 저장',exact:true}).first().click();
+ expect(await page.evaluate(()=>localStorage.getItem('persona-world-v1') ?? '')).toContain('Trial way 1.');
+});
+test('trial limit keeps the existing error and code field; a saved code hides the trial notice',async({page})=>{
+ test.setTimeout(120000);
+ await page.setViewportSize({width:390,height:844});
+ await page.route('**/api/ai',async route=>route.fulfill({status:429,json:{ok:false,error:'trial_limit'}}));
+ await playEp1(page);
+ await expect(page.getByRole('alert')).toContainText('체험 피드백을 지금은 더 받을 수 없어요');
+ await expect(page.getByText('시험 참여 코드 (AI 피드백용)')).toBeVisible();
+ await expect(page.getByText(/체험 뜻/)).toHaveCount(0);
+ // Replay EP01 from the start with a saved code (drop this test's finished progress so the intro shows 시작하기 again).
+ await page.evaluate(()=>{localStorage.setItem('persona-world-invite','saved-code');localStorage.removeItem('persona-world-redivy-v1');});
+ await page.reload();
+ await page.unroute('**/api/ai');
+ await page.route('**/api/ai',async route=>route.fulfill({json:trialFeedback(route.request().postDataJSON())}));
+ await playEp1(page);
+ await expect(page.getByTestId('trial-notice')).toHaveCount(0);
+});

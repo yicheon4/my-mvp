@@ -471,6 +471,8 @@ function FeedbackView({ ep, utterances, picks, saved, onSaveNote, onRestart, onL
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [confirm, setConfirm] = useState(false);
+  // Without a saved code only the EP01 feedback is served, as a limited trial (the server decides; no count is promised).
+  const [trial] = useState(() => ep.episode_id === 'red_ivy_s1_ep01' && !readInvite().trim());
   const waiting = useRef<string | null>(null);
   useEffect(() => () => { if (waiting.current) releaseFeedback(waiting.current); waiting.current = null; }, []);
   async function load() {
@@ -498,6 +500,7 @@ function FeedbackView({ ep, utterances, picks, saved, onSaveNote, onRestart, onL
     <header className="page-header"><button className="icon-button" aria-label="에피소드 목록" onClick={onList}><ArrowLeft size={22} /></button><div><p className="eyebrow">RED IVY · EP{String(ep.number).padStart(2, '0')} 완료</p><h1>{ep.title}</h1></div></header>
     <MobileScroll className="pw-scroll"><main className="ri-fb">
       <p className="ri-notice">내가 고른 뜻과 장면에 맞춰 실제로 말한 문장을 돌아봐요. 영어 실력은 이야기의 결과에 영향을 주지 않아요.</p>
+      {trial && <p className="ri-notice" data-testid="trial-notice">참여 코드 없이 받는 체험 피드백이에요. 이용량에 따라 받지 못할 수 있어요. 인물 대화와 뜻 확인은 참여 코드가 필요해요.</p>}
       {items.length < choices.length && <p className="ri-notice" role="status">{items.length ? `${choices.length}개 선택 중 ${items.length}개의 문장만 피드백할 수 있어요.` : '피드백할 문장이 남아 있지 않아요.'} 새로고침하면 입력한 문장은 사라지고 선택 기록만 남아요. 처음부터 다시 플레이하면 새 문장으로 피드백받을 수 있어요.</p>}
       {busy && <p className="ri-status" role="status"><Sparkle size={15} />피드백을 불러오는 중…</p>}
       {error && <div className="ri-error" role="alert"><p>{error}</p><InviteField /><button className="gold-button" onClick={load}>피드백 다시 받기</button></div>}

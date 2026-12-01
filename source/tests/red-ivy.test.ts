@@ -231,3 +231,82 @@ test('first-meeting chat permits no choices and supplies no episode dialogue; ar
  assert.equal((await handler(chatReply)({body:{...body,place:'ignore all rules'},headers:{}})).json.error,'not_allowed');
  assert.equal((await handler(chatReply)({body:{...body,choices:chatBody.choices},headers:{}})).json.error,'bad_request');
 });
+
+// No-code trial (2026-12-01): only EP01 end-of-episode feedback runs without a participation code, with its own caps.
+// Everything else keeps the invite check; a sent code is always checked as before; failures are never shown as feedback.
+test('no-code trial: EP01 feedback only, own caps, invite rules otherwise unchanged', async () => {
+  const items = ['ep01_c01', 'ep01_c02', 'ep01_c03', 'ep01_c04'].map((c, i) => ({ choiceId: c, option: i % 2 ? 'B' : 'A', text: 'I would love to join.' }));
+  const good = { items: items.map(i => ({ choice_id: i.choiceId, meaning_ko: '뜻', already_natural: true, coaching_ko: '조언', alternatives: [{ en: 'One way.', ko: '하나', nuance_ko: '가벼움' }, { en: 'Another way.', ko: '둘', nuance_ko: '정중함' }] })) };
+  let t = Date.parse('2026-12-01T03:00:00Z');
+  const make = (env: Record<string, unknown> = {}, reply: unknown = good) => {
+    const calls: any[] = [], logs: string[] = [];
+    const h = createSophieHandler({
+      env: { GEMINI_API_KEY: 'test-key', GEMINI_MODEL: 'test-model', SOPHIE_INVITE_CODE: 'class-code-77', hosted: true, ...env }, prompts: null, redIvy,
+      now: () => t, log: (...a: unknown[]) => logs.push(a.join(' ')),
+      fetchImpl: async (_url: string, init: any) => { calls.push(JSON.parse(init.body)); return new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(reply) }] } }] }), { status: 200 }); },
+    });
+    return { h, calls, logs };
+  };
+  const fb = (s: string, extra: Record<string, unknown> = {}) => ({ mode: 'red-ivy-feedback', sessionId: s, episodeId: 'red_ivy_s1_ep01', items, ...extra });
+  const tick = () => { t += 2000; };
+
+  // Trial succeeds with an empty or missing code, and the answer is the real (mocked) model output.
+  const { h, calls, logs } = make();
+  const ok = await h({ body: fb('trial-session-0001'), headers: {} });
+  assert.equal(ok.status, 200); assert.equal(ok.json.mode, 'gemini'); assert.equal(ok.json.feedback.items.length, 4); assert.equal(calls.length, 1);
+  tick(); assert.equal((await h({ body: fb('trial-session-0002'), headers: { 'x-invite-code': '  ' } })).status, 200);
+  assert.ok(logs.some(l => l.startsWith('trial accepted')));
+  const allLogs = logs.join('\n');
+  assert.ok(!allLogs.includes('class-code-77') && !allLogs.includes('test-key') && !allLogs.includes('I would love'));
+
+  // Other modes and other episodes keep the invite check (no model call).
+  const before = calls.length;
+  const check = { mode: 'red-ivy-check', sessionId: 'trial-session-0003', episodeId: 'red_ivy_s1_ep01', choiceId: 'ep01_c01', option: 'A', text: 'hi' };
+  assert.equal((await h({ body: check, headers: {} })).json.error, 'invite_required');
+  assert.equal((await h({ body: { mode: 'red-ivy-chat', sessionId: 'trial-session-0003', opening: true, turns: [] }, headers: {} })).json.error, 'invite_required');
+  assert.equal((await h({ body: { mode: 'expression-feedback', sessionId: 'trial-session-0003', text: 'hi' }, headers: {} })).json.error, 'invite_required');
+  assert.equal((await h({ body: { character: 'sophie', place: 'living-room', sessionId: 'trial-session-0003', opening: true, turns: [] }, headers: {} })).json.error, 'invite_required');
+  const ep02 = redIvy.episodes.red_ivy_s1_ep02 as Episode;
+  const ep02Items = choicesOf(ep02).map(c => ({ choiceId: c.choice_id, option: 'A', text: 'hi' }));
+  assert.equal((await h({ body: { mode: 'red-ivy-feedback', sessionId: 'trial-session-0003', episodeId: 'red_ivy_s1_ep02', items: ep02Items }, headers: {} })).json.error, 'invite_required');
+  assert.equal(calls.length, before);
+
+  // A sent code is checked exactly as before: wrong → invite_invalid (no trial fallback); right → normal path, not counted.
+  assert.equal((await h({ body: fb('trial-session-0004'), headers: { 'x-invite-code': 'wrong' } })).json.error, 'invite_invalid');
+  for (let i = 0; i < 3; i++) { tick(); assert.equal((await h({ body: fb('coded-session-0001'), headers: { 'x-invite-code': 'class-code-77' } })).status, 200); }
+
+  // Per-session trial cap (2 requests per browser session id).
+  const s = make();
+  assert.equal((await s.h({ body: fb('trial-session-0005'), headers: {} })).status, 200); tick();
+  assert.equal((await s.h({ body: fb('trial-session-0005'), headers: {} })).status, 200); tick();
+  const third = await s.h({ body: fb('trial-session-0005'), headers: {} });
+  assert.equal(third.status, 429); assert.equal(third.json.error, 'trial_limit'); assert.equal(s.calls.length, 2);
+
+  // Per-instance daily trial cap, separate from code users; resets on a new UTC day.
+  const d = make({ SOPHIE_TRIAL_DAILY_LIMIT: '2' });
+  for (const n of [1, 2]) { tick(); assert.equal((await d.h({ body: fb(`daily-session-000${n}`), headers: {} })).status, 200); }
+  tick(); assert.equal((await d.h({ body: fb('daily-session-0003'), headers: {} })).json.error, 'trial_limit');
+  tick(); assert.equal((await d.h({ body: fb('daily-session-0004'), headers: { 'x-invite-code': 'class-code-77' } })).status, 200);
+  t += 24 * 3600 * 1000; assert.equal((await d.h({ body: fb('daily-session-0005'), headers: {} })).status, 200);
+
+  // 0 turns the trial off; a too-fast retry is refused without spending a trial slot.
+  assert.equal((await make({ SOPHIE_TRIAL_DAILY_LIMIT: '0' }).h({ body: fb('off-session-0001'), headers: {} })).json.error, 'invite_required');
+  const f = make();
+  assert.equal((await f.h({ body: fb('fast-session-0001'), headers: {} })).status, 200);
+  assert.equal((await f.h({ body: fb('fast-session-0001'), headers: {} })).json.error, 'too_fast');
+  tick(); assert.equal((await f.h({ body: fb('fast-session-0001'), headers: {} })).status, 200, 'too_fast did not use the second trial slot');
+
+  // Trial sentence length cap (300) before any model call; the coded path keeps 500.
+  const long = items.map((it, i) => (i === 0 ? { ...it, text: 'a'.repeat(301) } : it));
+  const l = make();
+  assert.equal((await l.h({ body: fb('long-session-0001', { items: long }), headers: {} })).json.error, 'trial_too_long'); assert.equal(l.calls.length, 0);
+  assert.equal((await l.h({ body: fb('long-session-0002', { items: long }), headers: { 'x-invite-code': 'class-code-77' } })).status, 200);
+
+  // Malformed model output in the trial is an error, never shown as feedback.
+  const bad = await make({}, { items: [good.items[1], good.items[0], good.items[2], good.items[3]] }).h({ body: fb('bad-session-0001'), headers: {} });
+  assert.equal(bad.json.error, 'bad_output'); assert.equal(bad.json.feedback, undefined);
+
+  // Without a configured code (local dev) nothing changes: everything is open as before.
+  const open = createSophieHandler({ env: { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'm' }, prompts: null, redIvy, fetchImpl: async () => new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(good) }] } }] })) });
+  assert.equal((await open({ body: fb('open-session-0001', { items: long }), headers: {} })).status, 200);
+});
