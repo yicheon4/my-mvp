@@ -48,6 +48,9 @@
 .ri-top>span{flex:1;font-size:11px;letter-spacing:.5px;text-shadow:0 1px 6px #000;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ri-top .icon-button{width:38px;height:38px;border-radius:50%;background:#20152799;color:#f7e3bf}
 .ri-top .icon-button.is-on{background:#e5c896;color:#30232b}
+/* Korean-translation toggle: visible label (번역 켜기/끄기) + outline (off) vs filled (on) shape, not color alone */
+.ri-top .icon-button.ri-ko-toggle{width:auto;flex:none;gap:5px;padding:0 12px 0 10px;border-radius:19px;border:1px solid #f7e3bf8c;font-size:12px;font-weight:600;line-height:1;white-space:nowrap}
+.ri-top .icon-button.ri-ko-toggle.is-on{border-color:#e5c896}
 .ri-place{padding-left:4px}
 .ri-audience{position:absolute;top:104px;left:16px;z-index:4;display:flex;align-items:center;gap:5px;font-size:10px;color:#f3d9ad;background:#1a1220cc;border:1px solid #8c6f58;padding:4px 9px;border-radius:20px}
 .is-audience .ri-stage:before{content:'';position:absolute;inset:0;z-index:1;background:#0a0f2033;pointer-events:none}

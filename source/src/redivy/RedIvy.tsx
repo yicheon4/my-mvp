@@ -374,7 +374,7 @@ export default function RedIvy({ notes, onSaveNote, onExit, autoStart }: { notes
     <header className="ri-top">
       <button className="icon-button" aria-label="에피소드 소개로 (진행 저장됨)" onClick={() => { stopMic(); keyboard.hide(); checkCtrl.current?.abort(); checkCtrl.current = null; setView('intro'); }}><X size={20} /></button>
       <span className="ri-place">{placeLabel}</span>
-      <button className={`icon-button ${showKo ? 'is-on' : ''}`} aria-pressed={showKo} aria-label="한국어 번역 보기" onClick={() => setShowKo(v => !v)}><Translate size={20} /></button>
+      <button className={`icon-button ri-ko-toggle ${showKo ? 'is-on' : ''}`} aria-pressed={showKo} onClick={() => setShowKo(v => !v)}><Translate size={18} weight={showKo ? 'fill' : 'regular'} aria-hidden="true" /><span>{showKo ? '번역 끄기' : '번역 켜기'}</span></button>
       <button className="icon-button" aria-label="지난 대사" onClick={() => { keyboard.hide(); setSheet('history'); }}><Chats size={20} /></button>
       <button className="icon-button" aria-label="나의 메모장 열기" onClick={() => { keyboard.hide(); setSheet('notebook'); }}><BookOpen size={20} /></button>
     </header>

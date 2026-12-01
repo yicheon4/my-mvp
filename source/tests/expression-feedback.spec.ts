@@ -245,3 +245,42 @@ test('trial limit keeps the existing error and code field; a saved code hides th
  await playEp1(page);
  await expect(page.getByTestId('trial-notice')).toHaveCount(0);
 });
+
+// Translation toggle (2026-12-01): the scene's Korean-translation button names its action in text (번역 켜기/끄기),
+// mirrors the state in aria-pressed, keeps working while the story advances, and fits the top bar without overlap.
+test('scene translation toggle shows 번역 켜기/끄기 and keeps the top bar usable',async({page})=>{
+ test.setTimeout(60000);
+ await page.setViewportSize({width:390,height:844});
+ await page.route('**/api/ai',route=>route.fulfill({status:500,json:{ok:false,error:'upstream'}})); // no AI call is expected here
+ await page.goto('/#red-ivy');
+ await page.getByRole('button',{name:/1화 A Perfect Party/}).click();
+ await page.getByRole('button',{name:'건너뛰기',exact:true}).click();
+ await page.getByRole('button',{name:'1화 시작하기',exact:true}).click();
+ await page.getByRole('button',{name:'시작하기',exact:true}).click();
+ const on=page.getByRole('button',{name:'번역 켜기',exact:true});
+ await expect(on).toBeVisible();await expect(on).toHaveAttribute('aria-pressed','false');
+ await expect(page.locator('.ri-ko')).toHaveCount(0);
+ await on.click();
+ const off=page.getByRole('button',{name:'번역 끄기',exact:true});
+ await expect(off).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.ri-ko').first()).toBeVisible();
+ // Advance through lines up to the first choice: the toggle stays on and Korean keeps showing on lines.
+ for(let i=0;i<60 && !(await page.locator('.ri-option').count());i++) await page.getByRole('button',{name:'다음 대사',exact:true}).dispatchEvent('click');
+ await expect(page.locator('.ri-option').first()).toBeVisible();
+ await expect(off).toHaveAttribute('aria-pressed','true');
+ await off.click();
+ await expect(page.getByRole('button',{name:'번역 켜기',exact:true})).toHaveAttribute('aria-pressed','false');
+ await expect(page.locator('.ri-ko')).toHaveCount(0);
+ // Top bar: four buttons inside the bar, no overlap, label not clipped.
+ const bar=(await page.locator('.ri-top').boundingBox())!;
+ const boxes=await page.locator('.ri-top button').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {l:r.left,r:r.right,t:r.top,b:r.bottom,clipped:e.scrollWidth>e.clientWidth+1};}));
+ expect(boxes).toHaveLength(4);
+ for(const b of boxes){expect(b.l).toBeGreaterThanOrEqual(bar.x-1);expect(b.r).toBeLessThanOrEqual(bar.x+bar.width+1);expect(b.clipped).toBe(false);}
+ for(let i=1;i<boxes.length;i++) expect(boxes[i].l).toBeGreaterThanOrEqual(boxes[i-1].r-0.5);
+ // History and notebook buttons still open their sheets.
+ await page.getByRole('button',{name:'지난 대사',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'지난 대사'})).toBeVisible();
+ await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'지난 대사'})).toHaveCount(0);
+ await page.getByRole('button',{name:'나의 메모장 열기',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'나의 메모장'})).toBeVisible();
+});
