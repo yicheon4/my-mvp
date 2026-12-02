@@ -62,12 +62,66 @@ function useDeviceScale(deviceWidth: number, deviceHeight: number) {
 }
 
 export function PhoneFrame({ children }: PropsWithChildren) {
-  const { device } = useMobileDevice();
+  const { device, fit } = useMobileDevice();
   const { geometry } = device;
   const scale = useDeviceScale(geometry.device.width, geometry.device.height);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const contextValue = useMemo(() => ({ screenRef }), []);
   const mobileCursor = useMobileCursor();
+  const fitHeight = fit?.height;
+
+  // When the phone's own keyboard opens, the visible area (and so the screen) gets shorter. Keep the field being
+  // typed in visible, centred in its scroll area so the send/continue button just below it stays in view too.
+  useEffect(() => {
+    if (fitHeight === undefined) return;
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !screenRef.current?.contains(active)) return;
+    if (!active.matches("input, textarea, [contenteditable='true']")) return;
+    active.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [fitHeight]);
+
+  if (fit) {
+    // Narrow real screen: no bezel, device picker, camera cutout or preview cursor, and no scaling. The screen is
+    // the browser's visible area (it follows the phone keyboard), so app text and touch targets keep their size.
+    return (
+      <ScreenPortalContext.Provider value={contextValue}>
+        <div className="phone-stage" data-fit="true">
+          <div
+            className="phone-device"
+            data-device={device.id}
+            data-platform={device.platform}
+            data-fit="true"
+            data-testid="phone-frame"
+            onDragStartCapture={suppressNativeDrag}
+            style={{ width: fit.width, height: fit.height, top: fit.top }}
+          >
+            <div
+              ref={screenRef}
+              className="device-screen"
+              data-cursor-debug="false"
+              data-device={device.id}
+              data-fit="true"
+              data-phone-screen
+              data-testid="device-screen"
+              style={
+                {
+                  "--device-safe-area-bottom": `${geometry.safeArea.bottom}px`,
+                  left: 0,
+                  top: 0,
+                  width: fit.width,
+                  height: fit.height,
+                  borderRadius: 0,
+                  zIndex: 1,
+                } as CSSProperties
+              }
+            >
+              {children}
+            </div>
+          </div>
+        </div>
+      </ScreenPortalContext.Provider>
+    );
+  }
 
   return (
     <ScreenPortalContext.Provider value={contextValue}>

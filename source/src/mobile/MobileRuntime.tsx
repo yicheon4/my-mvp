@@ -9,14 +9,26 @@ export function MobileRuntime({ children }: PropsWithChildren) {
     <MobileDeviceProvider>
       <PhoneFrame>
         <KeyboardProvider>
-          <KeyboardPreview />
-          <StatusBar />
-          <MobileAppViewport>{children}</MobileAppViewport>
-          <HomeIndicator />
-          <KeyboardDock />
+          <RuntimeLayers>{children}</RuntimeLayers>
         </KeyboardProvider>
       </PhoneFrame>
     </MobileDeviceProvider>
+  );
+}
+
+/** A narrow real screen already has its own status bar, home indicator and keyboard, so the simulated ones are
+ *  only drawn inside the preview frame. */
+function RuntimeLayers({ children }: PropsWithChildren) {
+  const { fit } = useMobileDevice();
+
+  return (
+    <>
+      <KeyboardPreview />
+      {fit ? null : <StatusBar />}
+      <MobileAppViewport>{children}</MobileAppViewport>
+      {fit ? null : <HomeIndicator />}
+      {fit ? null : <KeyboardDock />}
+    </>
   );
 }
 

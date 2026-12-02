@@ -1,4 +1,4 @@
-import { createContext, type PropsWithChildren, useContext, useMemo, useState } from "react";
+import { createContext, type PropsWithChildren, useContext, useEffect, useMemo, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { CheckIcon, ChevronDownIcon } from "@radix-ui/react-icons";
 import { mobileAssets } from "./assets";
@@ -42,20 +42,79 @@ export const mobileDevices: Record<MobileDeviceId, MobileDevicePreset> = {
   },
 };
 
+/** On a narrow real screen (a phone held upright) the app fills the browser instead of a scaled preview frame. */
+export const FIT_MAX_WIDTH = 600;
+
+export type FitScreen = { width: number; height: number; top: number };
+
+/** Visible area of the page. The visual viewport shrinks when the phone's own keyboard opens, so the app area
+ *  shrinks with it; pinch zoom (scale > 1) is not treated as a smaller screen. Null on wider screens. */
+function readFitScreen(): FitScreen | null {
+  if (typeof window === "undefined" || window.innerWidth > FIT_MAX_WIDTH) return null;
+  const width = document.documentElement.clientWidth || window.innerWidth;
+  const vv = window.visualViewport;
+  if (!vv || vv.scale > 1.01) return { width, height: window.innerHeight, top: 0 };
+  return { width, height: Math.round(vv.height), top: Math.max(0, Math.round(vv.offsetTop)) };
+}
+
+function useFitScreen() {
+  const [fit, setFit] = useState<FitScreen | null>(readFitScreen);
+
+  useEffect(() => {
+    const update = () =>
+      setFit((current) => {
+        const next = readFitScreen();
+        if (current && next && current.width === next.width && current.height === next.height && current.top === next.top) {
+          return current;
+        }
+        return next;
+      });
+    const vv = window.visualViewport;
+
+    update();
+    window.addEventListener("resize", update);
+    vv?.addEventListener("resize", update);
+    vv?.addEventListener("scroll", update);
+
+    return () => {
+      window.removeEventListener("resize", update);
+      vv?.removeEventListener("resize", update);
+      vv?.removeEventListener("scroll", update);
+    };
+  }, []);
+
+  return fit;
+}
+
 type MobileDeviceContextValue = {
   device: MobileDevicePreset;
   deviceId: MobileDeviceId;
   setDeviceId: (deviceId: MobileDeviceId) => void;
+  /** Set when the app fills a narrow real screen: no bezel, picker, simulated keyboard or status chrome. */
+  fit: FitScreen | null;
 };
 
 const MobileDeviceContext = createContext<MobileDeviceContextValue | null>(null);
 
 export function MobileDeviceProvider({ children }: PropsWithChildren) {
   const [deviceId, setDeviceId] = useState<MobileDeviceId>("iphone");
-  const value = useMemo(
-    () => ({ device: mobileDevices[deviceId], deviceId, setDeviceId }),
-    [deviceId],
-  );
+  const fit = useFitScreen();
+  const value = useMemo(() => {
+    const preset = mobileDevices[deviceId];
+    // On a real phone the screen is the browser's visible area and the keyboard is the phone's own, so the
+    // simulated keyboard has no height. Safe areas stay as designed so app spacing does not change.
+    const device: MobileDevicePreset = fit
+      ? {
+          ...preset,
+          geometry: {
+            ...preset.geometry,
+            screen: { x: 0, y: 0, width: fit.width, height: fit.height, radius: 0 },
+            keyboard: { height: 0 },
+          },
+        }
+      : preset;
+    return { device, deviceId, setDeviceId, fit };
+  }, [deviceId, fit]);
 
   return <MobileDeviceContext.Provider value={value}>{children}</MobileDeviceContext.Provider>;
 }

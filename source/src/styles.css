@@ -64,6 +64,29 @@ button {
   padding: 24px;
 }
 
+/* Narrow real screen (PhoneFrame fit mode): the app fills the browser's visible area, unscaled and unframed. */
+.phone-stage[data-fit="true"] {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+
+.phone-device[data-fit="true"] {
+  position: fixed;
+  left: 0;
+  overflow: hidden;
+}
+
+.device-screen[data-fit="true"] {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.device-screen[data-fit="true"],
+.device-screen[data-fit="true"] * {
+  cursor: auto !important;
+}
+
 .device-menu-bar {
   position: absolute;
   z-index: 100;
