@@ -240,3 +240,47 @@ test("FlowStack pushes and pops screens while dismissing the keyboard", async ({
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("heading", { name: "Flow root" })).toBeVisible();
 });
+
+// Fit mode (2026-12-02): a narrow real screen shows the app unscaled at the browser's size, without the preview
+// bezel, device picker, simulated status bar, home indicator or simulated keyboard. Wide screens keep the preview.
+test("wide screens keep the scaled device preview with picker and simulated chrome", async ({ page }) => {
+  await page.goto("/tests/runtime-fixture.html?fixture=keyboard");
+  const frame = page.getByTestId("phone-frame");
+  await expect(frame).not.toHaveAttribute("data-fit", "true");
+  await expect(page.getByTestId("device-picker")).toBeVisible();
+  await expect(page.locator(".phone-bezel")).toHaveCount(1);
+  await expect(page.locator(".status-bar")).toHaveCount(1);
+  await expect(page.getByTestId("home-indicator")).toHaveCount(1);
+  expect(await page.getByTestId("device-screen").evaluate((el) => el.offsetWidth)).toBe(393);
+  await page.getByLabel("Message").click();
+  await expect(page.getByTestId("keyboard-dock")).toHaveAttribute("data-visible", "true");
+});
+
+for (const size of [{ width: 360, height: 780 }, { width: 390, height: 844 }, { width: 412, height: 915 }]) {
+  test(`narrow ${size.width}x${size.height} screen fills the viewport without frame, picker or simulated chrome`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/tests/runtime-fixture.html?fixture=keyboard");
+    const frame = page.getByTestId("phone-frame");
+    await expect(frame).toHaveAttribute("data-fit", "true");
+    await expect(page.getByTestId("device-picker")).toHaveCount(0);
+    await expect(page.locator(".phone-bezel")).toHaveCount(0);
+    await expect(page.locator(".status-bar")).toHaveCount(0);
+    await expect(page.getByTestId("home-indicator")).toHaveCount(0);
+    const screen = await page.getByTestId("device-screen").boundingBox();
+    expect(screen).toEqual({ x: 0, y: 0, width: size.width, height: size.height });
+    const scale = await frame.evaluate((el) => el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
+    expect(scale).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // The phone's own keyboard is used: no simulated keyboard, and a shorter visible area shrinks the screen
+    // so the focused field stays visible.
+    const input = page.getByLabel("Message");
+    await input.click();
+    await expect(page.getByTestId("keyboard-dock")).toHaveCount(0);
+    await page.setViewportSize({ width: size.width, height: 440 });
+    await expect.poll(async () => (await page.getByTestId("device-screen").boundingBox())?.height).toBe(440);
+    const field = (await input.boundingBox())!;
+    expect(field.y).toBeGreaterThanOrEqual(0);
+    expect(field.y + field.height).toBeLessThanOrEqual(440);
+  });
+}

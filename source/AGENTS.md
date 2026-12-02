@@ -184,7 +184,7 @@ When any text-entry control loses focus, dismiss the simulated keyboard. If the 
 - Story panel state comes only from valid Red Ivy saves (`readProgress`, open episodes): none → 「이야기 시작」 (EP01 trailer → 1화); unfinished latest → 「이어서 플레이」 at the saved node; finished latest → next open episode 「다음 화 시작」; nothing further → 「회차 목록」. Legacy demo chat (`session`) is never shown as story progress; it resumes from the notebook's 「대화 마저 이어하기」. No progress %, affinity, currency, alerts or lock changes.
 - Notebook uses the same palette: plain title (no tagline, no diary card, bookmark or flower icons), simple ivory cards, plum buttons; the edit sheet's save button is plum too.
 - Character picker title: 「직접 대화할 인물을 골라보세요」 with no subtitle and no 「실제 AI 대화 · 시험」 label. Page titles wrap between Korean words.
-- Known limit: on real phones the protected PhoneFrame scales the whole device to ~0.6–0.67, so 12px labels render ~7–8px. Changing that is a runtime change and needs explicit user approval.
+- Known limit (until 2026-12-02): on real phones the protected PhoneFrame scaled the whole device to ~0.6–0.67, so 12px labels rendered ~7–8px. Superseded by "Phone fit mode" below.
 
 ## Home refinements (2026-11-26, supersedes preceding home size/control placement)
 - User requests a larger player, room-matched Red Ivy panel and integrated customize control. Uniform avatar height is 51%, feet remain anchored; no art edits or composite changes.
@@ -192,3 +192,8 @@ When any text-entry control loses focus, dismiss the simulated keyboard. If the 
 
 ## Episode 1 opening (2026-11-26)
 - Opening EP01 from the catalog or home always shows the existing subtitled trailer, even with saved progress. Other episodes do not. Watching/skipping/closing the trailer does not reset story progress. Catalog entry continues to the intro; home resume continues its saved position after the trailer.
+
+## Phone fit mode (2026-12-02, user-approved mobile runtime change)
+- When the browser is at most `FIT_MAX_WIDTH` (600) CSS px wide, `MobileDeviceProvider` exposes `fit` and `PhoneFrame` renders the app unscaled at the browser's visible size: no bezel, device picker, camera cutout or preview cursor. Wider screens keep the scaled iPhone/Pixel preview, picker and simulated chrome unchanged.
+- In fit mode the screen follows `visualViewport` (the phone's own keyboard shrinks it; pinch zoom does not), `geometry.screen` reports that size and `geometry.keyboard.height` is 0, so `StatusBar`, `HomeIndicator` and `KeyboardDock` are not rendered. Safe-area values stay as designed, so app spacing (e.g. the top band) is unchanged. A focused field is scrolled into view when the visible height changes.
+- Landscape phones wider than 600px still get the preview. Tests: tests/mobile-runtime.spec.ts (wide preview + 360/390/412 fit).
